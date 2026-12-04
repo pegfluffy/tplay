@@ -1,228 +1,448 @@
 #!/usr/bin/env python3
 """TPlay — player de áudio para Termux."""
 from __future__ import annotations
+
 import argparse
 import configparser
 import json
 import os
-import shlex
+import random
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-VERSION = "1.3.1"
-AUDIO_EXTS = {".mp3", ".ogg", ".oga", ".wav", ".m4a", ".aac", ".flac", ".opus", ".wma"}
+VERSION = "1.4.0"
+AUDIO_EXTS = {
+    ".mp3", ".ogg", ".oga", ".wav", ".m4a", ".aac",
+    ".flac", ".opus", ".wma",
+}
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "tplay"
 PLAYLIST_DIR = CONFIG_DIR / "playlists"
 CONFIG_FILE = CONFIG_DIR / "config.ini"
 
-def run(args, capture=False):
+
+def run(command, capture=False):
+    """Executa um programa externo sem usar shell."""
     try:
-        return subprocess.run(args, check=False, text=True,
-                              stdout=subprocess.PIPE if capture else None,
-                              stderr=subprocess.PIPE if capture else None)
+        return subprocess.run(
+            command,
+            check=False,
+            text=True,
+            stdout=subprocess.PIPE if capture else None,
+            stderr=subprocess.PIPE if capture else None,
+        )
     except FileNotFoundError:
         return None
+
 
 def config():
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     PLAYLIST_DIR.mkdir(parents=True, exist_ok=True)
-    c = configparser.ConfigParser()
-    c.read(CONFIG_FILE)
-    if not c.has_section("player"):
-        c["player"] = {"backend": "auto", "volume": "100"}
-        with CONFIG_FILE.open("w", encoding="utf-8") as f:
-            c.write(f)
-    return c
 
-def backend():
-    choice = config().get("player", "backend", fallback="auto").lower()
-    if choice in ("auto", "termux") and shutil.which("termux-media-player"):
-        return "termux"
-    if choice in ("auto", "pygame") and importlib_available("pygame"):
-        return "pygame"
-    if choice == "termux":
-        raise RuntimeError("termux-media-player não encontrado. Instale termux-api.")
-    if choice == "pygame":
-        raise RuntimeError("pygame não instalado. Execute: pip install pygame")
-    raise RuntimeError("Nenhum backend disponível. Instale termux-api ou pygame.")
+    parser = configparser.ConfigParser()
+    parser.read(CONFIG_FILE, encoding="utf-8")
+
+    if not parser.has_section("player"):
+        parser["player"] = {"backend": "auto", "volume": "100"}
+        with CONFIG_FILE.open("w", encoding="utf-8") as file:
+            parser.write(file)
+
+    return parser
+
 
 def importlib_available(name):
     import importlib.util
     return importlib.util.find_spec(name) is not None
 
+
+def backend():
+    choice = config().get("player", "backend", fallback="auto").lower()
+
+    if choice in ("auto", "termux") and shutil.which("termux-media-player"):
+        return "termux"
+    if choice in ("auto", "pygame") and importlib_available("pygame"):
+        return "pygame"
+    if choice == "termux":
+        raise RuntimeError(
+            "termux-media-player não encontrado. Instale o pacote termux-api."
+        )
+    if choice == "pygame":
+        raise RuntimeError("pygame não instalado. Execute: pip install pygame")
+
+    raise RuntimeError(
+        "Nenhum backend disponível. Instale termux-api ou pygame."
+    )
+
+
 def pygame_module():
     import pygame
     return pygame
 
+
 def play_file(path):
-    p = Path(path).expanduser()
-    if not p.is_file():
-        raise FileNotFoundError(f"Arquivo não encontrado: {p}")
-    b = backend()
-    if b == "termux":
-        result = run(["termux-media-player", "play", str(p)])
+    media = Path(path).expanduser()
+
+    if not media.is_file():
+        raise FileNotFoundError(f"Arquivo não encontrado: {media}")
+    if media.suffix.lower() not in AUDIO_EXTS:
+        raise ValueError(f"Formato de áudio não suportado: {media.suffix}")
+
+    selected_backend = backend()
+
+    if selected_backend == "termux":
+        result = run(["termux-media-player", "play", str(media.resolve())])
         if result is None or result.returncode:
             raise RuntimeError("Falha ao iniciar termux-media-player.")
     else:
-        pg = pygame_module()
-        pg.mixer.init()
-        pg.mixer.music.load(str(p))
-        pg.mixer.music.play()
-    print(f"TPlay: reproduzindo {p}")
+        pygame = pygame_module()
+        pygame.mixer.init()
+        pygame.mixer.music.load(str(media.resolve()))
+        pygame.mixer.music.play()
+
+    print(f"TPlay: reproduzindo {media}")
+
 
 def control(action):
-    b = backend()
-    if b == "termux":
+    selected_backend = backend()
+
+    if selected_backend == "termux":
         result = run(["termux-media-player", action])
         if result is None:
             raise RuntimeError("termux-media-player não encontrado.")
         if result.returncode:
             raise RuntimeError(f"Comando {action} falhou.")
     else:
-        pg = pygame_module()
-        if not pg.mixer.get_init():
+        pygame = pygame_module()
+        if not pygame.mixer.get_init():
             print("Nenhuma sessão pygame ativa neste processo.")
             return
-        {"pause": pg.mixer.music.pause, "resume": pg.mixer.music.unpause,
-         "stop": pg.mixer.music.stop}[action]()
+
+        actions = {
+            "pause": pygame.mixer.music.pause,
+            "resume": pygame.mixer.music.unpause,
+            "stop": pygame.mixer.music.stop,
+        }
+        actions[action]()
+
     print(f"TPlay: {action}")
+
 
 def show_status():
     if shutil.which("termux-media-player"):
-        r = run(["termux-media-player", "info"], capture=True)
-        if r:
-            print((r.stdout or r.stderr or "Sem informações.").strip())
-    else:
-        print("Status detalhado disponível com termux-media-player (Termux:API).")
+        result = run(["termux-media-player", "info"], capture=True)
+        if result:
+            print((result.stdout or result.stderr or "Sem informações.").strip())
+            return
+
+    print("Status detalhado disponível com termux-media-player (Termux:API).")
+
 
 def metadata(path):
-    p = Path(path).expanduser()
-    if not p.is_file():
-        raise FileNotFoundError(p)
+    media = Path(path).expanduser()
+
+    if not media.is_file():
+        raise FileNotFoundError(media)
+
     if shutil.which("ffprobe"):
-        r = run(["ffprobe", "-v", "error", "-show_entries",
-                 "format=duration:format_tags=title,artist,album",
-                 "-of", "json", str(p)], capture=True)
-        if r and r.returncode == 0:
-            data = json.loads(r.stdout or "{}")
-            fmt = data.get("format", {})
-            tags = fmt.get("tags", {})
-            print(f"Título: {tags.get('title', p.stem)}")
+        result = run(
+            [
+                "ffprobe", "-v", "error",
+                "-show_entries",
+                "format=duration:format_tags=title,artist,album",
+                "-of", "json", str(media),
+            ],
+            capture=True,
+        )
+
+        if result and result.returncode == 0:
+            data = json.loads(result.stdout or "{}")
+            media_format = data.get("format", {})
+            tags = media_format.get("tags", {})
+
+            print(f"Título: {tags.get('title', media.stem)}")
             print(f"Artista: {tags.get('artist', 'Desconhecido')}")
             print(f"Álbum: {tags.get('album', 'Desconhecido')}")
+
             try:
-                print(f"Duração: {int(float(fmt.get('duration', 0)))} s")
+                duration = int(float(media_format.get("duration", 0)))
+                print(f"Duração: {duration} s")
             except (ValueError, TypeError):
                 pass
             return
-    print(f"Arquivo: {p.name}")
-    print("Instale ffmpeg para ler metadados: pkg install ffmpeg")
+
+    print(f"Arquivo: {media.name}")
+    print("Instale ffmpeg para ler metadados: apt install ffmpeg")
+
 
 def playlist_path(name):
-    safe = Path(name).name
-    if not safe or safe in (".", ".."):
+    safe_name = Path(name).name
+
+    if not safe_name or safe_name in (".", ".."):
         raise ValueError("Nome de playlist inválido.")
-    return PLAYLIST_DIR / (safe if safe.endswith(".m3u") else safe + ".m3u")
+
+    if not safe_name.endswith(".m3u"):
+        safe_name += ".m3u"
+
+    return PLAYLIST_DIR / safe_name
+
 
 def playlist_add(name, directory="."):
     target = playlist_path(name)
     folder = Path(directory).expanduser()
+
     if not folder.is_dir():
         raise NotADirectoryError(folder)
+
     existing = set()
     if target.exists():
-        existing = {line.strip() for line in target.read_text(encoding="utf-8").splitlines()
-                    if line.strip() and not line.startswith("#")}
+        existing = {
+            line.strip()
+            for line in target.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.startswith("#")
+        }
+
     added = []
-    for p in sorted(folder.iterdir()):
-        if p.is_file() and p.suffix.lower() in AUDIO_EXTS:
-            value = str(p.resolve())
+    for media in sorted(folder.iterdir()):
+        if media.is_file() and media.suffix.lower() in AUDIO_EXTS:
+            value = str(media.resolve())
             if value not in existing:
                 added.append(value)
-    with target.open("a", encoding="utf-8") as f:
+
+    with target.open("a", encoding="utf-8") as file:
         for item in added:
-            f.write(item + "\n")
+            file.write(item + "\n")
+
     print(f"{len(added)} arquivo(s) adicionado(s) em {target}")
 
-def playlist_list():
-    items = sorted(PLAYLIST_DIR.glob("*.m3u"))
-    if not items:
-        print("Nenhuma playlist criada.")
-    for p in items:
-        count = sum(1 for x in p.read_text(encoding="utf-8").splitlines()
-                    if x.strip() and not x.startswith("#"))
-        print(f"{p.stem}: {count} faixa(s)")
 
-def playlist_play(name):
-    p = playlist_path(name)
-    if not p.exists():
-        raise FileNotFoundError(f"Playlist não encontrada: {p}")
-    tracks = [x.strip() for x in p.read_text(encoding="utf-8").splitlines()
-              if x.strip() and not x.startswith("#")]
+def read_playlist(name):
+    target = playlist_path(name)
+
+    if not target.is_file():
+        raise FileNotFoundError(f"Playlist não encontrada: {target}")
+
+    tracks = [
+        line.strip()
+        for line in target.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+
     if not tracks:
         raise RuntimeError("Playlist vazia.")
-    # A API do Termux reproduz uma faixa por chamada; toca a primeira e informa
-    # claramente que a fila automática não é suportada pelo backend.
+
+    return tracks
+
+
+def playlist_list():
+    playlists = sorted(PLAYLIST_DIR.glob("*.m3u"))
+
+    if not playlists:
+        print("Nenhuma playlist criada.")
+        return
+
+    for playlist in playlists:
+        tracks = [
+            line for line in playlist.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.startswith("#")
+        ]
+        print(f"{playlist.stem}: {len(tracks)} faixa(s)")
+
+
+def playlist_play(name):
+    tracks = read_playlist(name)
+
+    # termux-media-player inicia uma faixa por chamada; não oferece fila
+    # automática para este frontend.
     play_file(tracks[0])
+
     if len(tracks) > 1:
-        print(f"Playlist contém {len(tracks)} faixas. Backend atual inicia a primeira; use um backend com fila para sequência automática.")
+        print(
+            f"A playlist contém {len(tracks)} faixas. "
+            "O backend atual iniciou somente a primeira."
+        )
+
 
 def set_volume(value):
-    value = max(0, min(100, int(value)))
-    c = config()
-    c.set("player", "volume", str(value))
-    with CONFIG_FILE.open("w", encoding="utf-8") as f:
-        c.write(f)
+    value = max(0, min(100, value))
+    parser = config()
+    parser.set("player", "volume", str(value))
+
+    with CONFIG_FILE.open("w", encoding="utf-8") as file:
+        parser.write(file)
+
     if shutil.which("termux-volume"):
         run(["termux-volume", "music", str(value)])
+
     print(f"Volume solicitado: {value}%")
 
-def build_parser():
-    p = argparse.ArgumentParser(prog="tplay", description="TPlay — player de áudio para Termux")
-    p.add_argument("--version", action="version", version=f"TPlay {VERSION}")
-    sub = p.add_subparsers(dest="command", required=True)
-    q = sub.add_parser("play", help="Reproduzir áudio"); q.add_argument("file")
-    for name in ("stop", "pause", "resume"):
-        sub.add_parser(name, help=f"{name.capitalize()} reprodução")
-    sub.add_parser("home", help="Mostrar ajuda")
-    sub.add_parser("status", help="Estado do player")
-    sub.add_parser("now", help="Faixa atual (quando o backend fornece)")
-    q = sub.add_parser("info", help="Metadados de um arquivo"); q.add_argument("file")
-    q = sub.add_parser("volume", help="Definir volume"); q.add_argument("value", type=int)
-    q = sub.add_parser("playlist", help="Gerenciar playlists")
-    q.add_argument("name", nargs="?")
-    q.add_argument("-a", "--add", action="store_true", help="Adicionar áudio da pasta atual")
-    q.add_argument("--list", action="store_true")
-    sub.add_parser("about", help="Sobre o TPlay")
-    return p
 
-def main():
-    args = build_parser().parse_args()
+# SURPRESA 1: escolhe uma música aleatória de uma pasta.
+def random_track(directory=".", recursive=False):
+    folder = Path(directory).expanduser()
+
+    if not folder.is_dir():
+        raise NotADirectoryError(folder)
+
+    files = folder.rglob("*") if recursive else folder.iterdir()
+    tracks = sorted(
+        path for path in files
+        if path.is_file() and path.suffix.lower() in AUDIO_EXTS
+    )
+
+    if not tracks:
+        raise FileNotFoundError(f"Nenhum áudio encontrado em: {folder}")
+
+    chosen = random.choice(tracks)
+    print(f"🎲 Escolhida: {chosen.name}")
+    play_file(chosen)
+
+
+# SURPRESA 2: procura arquivos de áudio pelo nome.
+def search_audio(term, directory=".", recursive=False):
+    folder = Path(directory).expanduser()
+
+    if not folder.is_dir():
+        raise NotADirectoryError(folder)
+
+    files = folder.rglob("*") if recursive else folder.iterdir()
+    matches = sorted(
+        path for path in files
+        if path.is_file()
+        and path.suffix.lower() in AUDIO_EXTS
+        and term.casefold() in path.name.casefold()
+    )
+
+    if not matches:
+        print(f"Nenhum áudio encontrado para: {term}")
+        return
+
+    print(f"{len(matches)} resultado(s):")
+    for media in matches:
+        print(f"  {media}")
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="tplay",
+        description="TPlay — player de áudio para Termux.",
+        epilog="Exemplo: tplay play musica.mp3",
+    )
+    parser.add_argument(
+        "-V", "--version",
+        action="version",
+        version=f"%(prog)s {VERSION}",
+    )
+
+    commands = parser.add_subparsers(
+        dest="command",
+        title="comandos",
+        metavar="COMANDO",
+        required=True,
+    )
+
+    play = commands.add_parser("play", help="Reproduzir um arquivo de áudio")
+    play.add_argument("file", metavar="ARQUIVO")
+
+    for name in ("pause", "resume", "stop"):
+        commands.add_parser(name, help=f"{name.capitalize()} a reprodução")
+
+    commands.add_parser("status", help="Mostrar o estado do player")
+    commands.add_parser("now", help="Mostrar informações da reprodução")
+
+    info = commands.add_parser("info", help="Mostrar metadados de um áudio")
+    info.add_argument("file", metavar="ARQUIVO")
+
+    volume = commands.add_parser("volume", help="Definir o volume")
+    volume.add_argument(
+        "value", type=int, choices=range(0, 101), metavar="0-100",
+        help="Volume entre 0 e 100",
+    )
+
+    playlist = commands.add_parser("playlist", help="Gerenciar playlists")
+    playlist_commands = playlist.add_subparsers(
+        dest="playlist_command", required=True
+    )
+
+    add = playlist_commands.add_parser("add", help="Adicionar áudios de uma pasta")
+    add.add_argument("name", help="Nome da playlist")
+    add.add_argument(
+        "directory", nargs="?", default=".",
+        help="Pasta de origem (padrão: pasta atual)",
+    )
+
+    listing = playlist_commands.add_parser("list", help="Listar playlists")
+    listing.set_defaults(action="playlist_list")
+
+    play_list = playlist_commands.add_parser("play", help="Reproduzir uma playlist")
+    play_list.add_argument("name", help="Nome da playlist")
+
+    random_command = commands.add_parser(
+        "random", help="Surpresa: reproduzir um áudio aleatório"
+    )
+    random_command.add_argument(
+        "directory", nargs="?", default=".",
+        help="Pasta de origem (padrão: pasta atual)",
+    )
+    random_command.add_argument(
+        "-r", "--recursive", action="store_true",
+        help="Procurar também nas subpastas",
+    )
+
+    search = commands.add_parser(
+        "search", help="Surpresa: procurar áudio pelo nome"
+    )
+    search.add_argument("term", help="Texto que deseja procurar")
+    search.add_argument(
+        "directory", nargs="?", default=".",
+        help="Pasta de pesquisa (padrão: pasta atual)",
+    )
+    search.add_argument(
+        "-r", "--recursive", action="store_true",
+        help="Procurar também nas subpastas",
+    )
+
+    commands.add_parser("about", help="Informações sobre o TPlay")
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
     try:
-        if args.command == "play": play_file(args.file)
-        elif args.command in ("stop", "pause", "resume"): control(args.command)
-        elif args.command == "home": build_parser().print_help()
-        elif args.command == "status": show_status()
-        elif args.command == "now": show_status()
-        elif args.command == "info": metadata(args.file)
-        elif args.command == "volume": set_volume(args.value)
+        if args.command == "play":
+            play_file(args.file)
+        elif args.command in ("pause", "resume", "stop"):
+            control(args.command)
+        elif args.command in ("status", "now"):
+            show_status()
+        elif args.command == "info":
+            metadata(args.file)
+        elif args.command == "volume":
+            set_volume(args.value)
         elif args.command == "playlist":
-            if args.list: playlist_list()
-            elif args.add:
-                if not args.name: raise ValueError("Informe o nome: tplay playlist -a favoritos")
-                playlist_add(args.name)
-            elif args.name: playlist_play(args.name)
-            else: playlist_list()
+            if args.playlist_command == "add":
+                playlist_add(args.name, args.directory)
+            elif args.playlist_command == "list":
+                playlist_list()
+            elif args.playlist_command == "play":
+                playlist_play(args.name)
+        elif args.command == "random":
+            random_track(args.directory, args.recursive)
+        elif args.command == "search":
+            search_audio(args.term, args.directory, args.recursive)
         elif args.command == "about":
             print(f"TPlay {VERSION} — player de áudio para Termux.")
             print(f"Configuração: {CONFIG_FILE}")
             print(f"Playlists: {PLAYLIST_DIR}")
-    except (OSError, ValueError, RuntimeError) as e:
-        print(f"tplay: erro: {e}", file=sys.stderr)
+
+    except (OSError, ValueError, RuntimeError, ImportError) as error:
+        print(f"tplay: erro: {error}", file=sys.stderr)
         return 1
+
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
