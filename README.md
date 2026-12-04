@@ -1,5 +1,7 @@
 # TPlay + TPAV — reconstrução corrigida
 
+![Static Badge](https://img.shields.io/badge/available_for-termux-black?style=flat-square&logo=Linux&logoColor=black)
+
 Pacote reconstruído a partir das especificações recuperadas das conversas. **Não é uma cópia byte a byte do código perdido**: é uma implementação nova, compatível com Termux e organizada para evolução.
 
 ## Conteúdo
