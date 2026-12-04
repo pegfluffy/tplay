@@ -1,5 +1,22 @@
 #!/data/data/com.termux/files/usr/bin/bash
 
-python -m pip install pygame
+echo "TPlay 1.3.1 - Optional backend"
+echo
+echo "Do you want to install the Pygame backend?"
+echo "It may take a while to install."
+echo
 
-exit 0
+read -r -p "Install pygame? [y/N]: " choice
+
+case "$choice" in
+    [Yy]|[Yy][Ee][Ss])
+        echo "Installing pygame..."
+        pip install pygame
+        ;;
+    *)
+        echo "Skipping pygame installation."
+        ;;
+esac
+
+echo
+echo "TPlay installation completed!"
