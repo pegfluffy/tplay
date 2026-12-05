@@ -2,7 +2,5 @@
 ![Static Badge](https://img.shields.io/badge/available_for-termux-black?style=flat-square&logo=Linux&logoColor=black)
 um pacote feito para facilitar os medias players.
 
-![Version](https://img.shields.io/badge/version-1.0.0-blue)
-![License](https://img.shields.io/badge/license-MIT-green)
-![Platform](https://img.shields.io/badge/platform-Android-brightgreen)
-![Status](https://img.shields.io/badge/status-active-success)
+# Info
+![GitHub Tag](https://img.shields.io/github/v/tag/pegfluffy/tplay?sort=semver&style=for-the-badge&label=Version%20(stable)&color=purple&link=https%3A%2F%2Fgithub.com%2Fpegfluffy%2Ftplay%2Ftags)
