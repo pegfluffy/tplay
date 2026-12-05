@@ -6,4 +6,3 @@ um pacote feito para facilitar os medias players.
 <a href="https://github.com/pegfluffy/tplay/releases">
 <img alt="GitHub Release" src="https://img.shields.io/github/v/release/pegfluffy/tplay?sort=semver&display_name=release&style=for-the-badge&logo=GitHub">
 </a>
-![GitHub Release](https://img.shields.io/github/v/release/pegfluffy/tplay?sort=semver&display_name=release&style=for-the-badge)
