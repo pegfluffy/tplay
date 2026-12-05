@@ -1,0 +1,101 @@
+name: TPlay Library
+
+on:
+  workflow_dispatch:
+
+  push:
+    paths:
+      - "LICENSE"
+      - "README.md"
+      - "tplay-lib/**"
+
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  copy:
+    name: Copy library
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Copy documentation
+        run: |
+          cp -f LICENSE README.md tplay-lib/
+
+      - name: Prepare destination
+        run: |
+          mkdir -p data/data/com.termux/files/usr/lib
+          rm -rf data/data/com.termux/files/usr/lib/tplay
+
+      - name: Copy library
+        run: |
+          cp -a tplay-lib data/data/com.termux/files/usr/lib/tplay
+
+      - name: Upload copied library
+        uses: actions/upload-artifact@v4
+        with:
+          name: tplay-lib-copy
+          path: data/data/com.termux/files/usr/lib/tplay/
+
+  build:
+    name: Build Python package
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: tplay-lib
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Install tools
+        run: |
+          python -m pip install --upgrade build twine
+
+      - name: Build
+        run: |
+          python -m build
+
+      - name: Validate
+        run: |
+          python -m twine check dist/*
+
+      - name: Upload distribution
+        uses: actions/upload-artifact@v4
+        with:
+          name: tplay-python-dist
+          path: tplay-lib/dist/*
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+
+    environment:
+      name: pypi
+      url: https://pypi.org/p/tplay
+
+    steps:
+      - name: Download distribution
+        uses: actions/download-artifact@v4
+        with:
+          name: tplay-python-dist
+          path: dist/
+
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@release/v1
+

@@ -2,7 +2,6 @@
 
 TPLAY_BUILD_NAME="build-tplay"
 TPLAY_DEB_NAME="tplay.deb"
-
 while [ $# -gt 0 ]; do
     case "$1" in
         -b|--build-folder-name)
@@ -31,7 +30,29 @@ while [ $# -gt 0 ]; do
             ;;
     esac
 done
+inst() {
+    echo "o tplay foi encontrado"
+    read -r -p "você deseja deainstalar ele? [y/N]" chunce
+    case "$chunce" in
+        [Yy]|[Yy][Ee][Ss])
+            echo
+            echo "desinstalando"
+	    pkg delete tplay
+            ;;
+        *)
+            echo "instalação cancelada"
+            exit 0
+            ;;
+    esac
+}
 
+if dpkg -s tplay >/dev/null 2>&1; then
+    inst
+else
+    echo "TPlay não instalado"
+    echo "continuando..."
+    echo
+fi
 # Criar pasta de construção
 if [ -d "$TPLAY_BUILD_NAME" ]; then
     echo "Pasta de construção existe."

@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 
-echo "TPlay 1.4.002 - Optional backend"
+echo "TPlay 1.5.0 - Optional backend"
 echo
 echo "Do you want to install the Pygame backend?"
 echo "It may take a while to install."
@@ -19,4 +19,24 @@ case "$choice" in
 esac
 
 echo
+echo "TPlay 1.5.0 library"
+echo
+echo "We are testing a new library for tplay (and it is not yet in use)."
+echo
+
+read -r -p "You want to install it? [y/N]: " chaice
+
+case "$chaice" in
+    [Yy]|[Yy][Ee][Ss])
+        echo "Installing library..."
+        cd /data/data/com.termux/files/usr/lib/tplay/tplay-lib/
+        pip install ./
+        ;;
+    *)
+       echo "Skipping lib"
+       ;;
+esac
+
+echo
 echo "TPlay installation completed!"
+echo
